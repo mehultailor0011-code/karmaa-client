@@ -24,3 +24,8 @@ Login uses Supabase email/password authentication and then reads the signed-in
 user's `client_users` row (`id`, `name`, and `status`). The row must have
 `status = active`. Configure Supabase Row Level Security so clients can read
 only their own row.
+
+The home screen reads services and payments only from the `client_services`
+and `client_payments` views. It expects the view columns described for this
+phase; configure view access/RLS so each signed-in client sees only their own
+rows. Payment receipts are not requested or displayed.
