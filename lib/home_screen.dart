@@ -1,6 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'approvals_repository.dart';
 import 'client_services_repository.dart';
 import 'main.dart' show authControllerProvider;
 
@@ -13,19 +15,36 @@ class HomeScreen extends ConsumerStatefulWidget {
 
 class _HomeScreenState extends ConsumerState<HomeScreen> {
   late Future<ClientServicesData> _servicesFuture;
+  late Future<List<ClientApproval>> _approvalsFuture;
 
   @override
   void initState() {
     super.initState();
     _servicesFuture = ref.read(clientServicesRepositoryProvider).fetch();
+    _approvalsFuture = ref.read(approvalsRepositoryProvider).fetchApprovals();
   }
 
   Future<void> _refresh() async {
-    final future = ref.read(clientServicesRepositoryProvider).fetch();
+    final servicesFuture = ref.read(clientServicesRepositoryProvider).fetch();
+    final approvalsFuture = ref
+        .read(approvalsRepositoryProvider)
+        .fetchApprovals();
     setState(() {
-      _servicesFuture = future;
+      _servicesFuture = servicesFuture;
+      _approvalsFuture = approvalsFuture;
     });
-    await future.then<void>((_) {}, onError: (Object _) {});
+    await Future.wait([
+      servicesFuture.then<void>((_) {}, onError: (Object _) {}),
+      approvalsFuture.then<void>((_) {}, onError: (Object _) {}),
+    ]);
+  }
+
+  Future<void> _openApprovals() async {
+    await context.push<void>('/approvals');
+    if (!mounted) return;
+    setState(() {
+      _approvalsFuture = ref.read(approvalsRepositoryProvider).fetchApprovals();
+    });
   }
 
   @override
@@ -37,6 +56,23 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       appBar: AppBar(
         title: const Text('Karmaa Client'),
         actions: [
+          FutureBuilder<List<ClientApproval>>(
+            future: _approvalsFuture,
+            builder: (context, snapshot) {
+              final count = snapshot.hasError
+                  ? '-'
+                  : snapshot.data
+                            ?.where((approval) => approval.status == 'pending')
+                            .length
+                            .toString() ??
+                        '…';
+              return TextButton.icon(
+                onPressed: _openApprovals,
+                icon: const Icon(Icons.fact_check_outlined),
+                label: Text('Approvals $count'),
+              );
+            },
+          ),
           TextButton.icon(
             onPressed: () async {
               final signedOut = await ref

@@ -29,3 +29,8 @@ The home screen reads services and payments only from the `client_services`
 and `client_payments` views. It expects the view columns described for this
 phase; configure view access/RLS so each signed-in client sees only their own
 rows. Payment receipts are not requested or displayed.
+
+Approvals are read from the `client_approvals` view and comments from
+`client_comments` (select only). Approval decisions and new comments are sent
+only through `client_decide_approval` (`approved` or `changes_requested`) and
+`client_add_comment` RPCs. The app does not create or alter database objects.

@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'approvals_screen.dart';
 import 'auth_controller.dart';
 import 'home_screen.dart';
 import 'login_screen.dart';
@@ -33,13 +34,17 @@ final routerProvider = Provider<GoRouter>((ref) {
       return onLoginPage ? '/' : null;
     },
     routes: [
+      GoRoute(path: '/login', builder: (context, state) => const LoginScreen()),
+      GoRoute(path: '/', builder: (context, state) => const HomeScreen()),
       GoRoute(
-        path: '/login',
-        builder: (context, state) => const LoginScreen(),
+        path: '/approvals',
+        builder: (context, state) => const ApprovalsScreen(),
       ),
       GoRoute(
-        path: '/',
-        builder: (context, state) => const HomeScreen(),
+        path: '/approvals/:approvalId',
+        builder: (context, state) => ApprovalDetailScreen(
+          approvalId: state.pathParameters['approvalId']!,
+        ),
       ),
     ],
   );
@@ -49,23 +54,22 @@ final routerProvider = Provider<GoRouter>((ref) {
 
 ThemeData _buildTheme(Brightness brightness) {
   final isDark = brightness == Brightness.dark;
-  final scheme = ColorScheme.fromSeed(
-    seedColor: _navy,
-    brightness: brightness,
-  ).copyWith(
-    primary: isDark ? _lime : _navy,
-    onPrimary: isDark ? _navy : Colors.white,
-    secondary: _lime,
-    onSecondary: _navy,
-    surface: isDark ? const Color(0xFF17243A) : Colors.white,
-  );
+  final scheme = ColorScheme.fromSeed(seedColor: _navy, brightness: brightness)
+      .copyWith(
+        primary: isDark ? _lime : _navy,
+        onPrimary: isDark ? _navy : Colors.white,
+        secondary: _lime,
+        onSecondary: _navy,
+        surface: isDark ? const Color(0xFF17243A) : Colors.white,
+      );
 
   return ThemeData(
     useMaterial3: true,
     brightness: brightness,
     colorScheme: scheme,
-    scaffoldBackgroundColor:
-        isDark ? const Color(0xFF0B1424) : const Color(0xFFF4F6FA),
+    scaffoldBackgroundColor: isDark
+        ? const Color(0xFF0B1424)
+        : const Color(0xFFF4F6FA),
     inputDecorationTheme: const InputDecorationTheme(
       border: OutlineInputBorder(),
     ),

@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'package:karmaa_client/client_services_repository.dart';
+import 'package:karmaa_client/approvals_repository.dart';
 import 'package:karmaa_client/home_screen.dart';
 import 'package:karmaa_client/main.dart';
 
@@ -64,6 +65,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Namaste, Client'), findsOneWidget);
+    expect(find.text('Approvals 0'), findsOneWidget);
     expect(find.text('₹12,34,567.50'), findsOneWidget);
     expect(find.text('₹10,00,000.00'), findsOneWidget);
     expect(find.text('₹2,34,567.50'), findsOneWidget);
@@ -125,6 +127,7 @@ Widget _app(SupabaseClient client, ClientServicesRepository repository) {
     overrides: [
       supabaseClientProvider.overrideWithValue(client),
       clientServicesRepositoryProvider.overrideWithValue(repository),
+      approvalsRepositoryProvider.overrideWithValue(_FakeApprovalsRepository()),
     ],
     child: const MaterialApp(home: HomeScreen()),
   );
@@ -137,4 +140,29 @@ class _FakeRepository implements ClientServicesRepository {
 
   @override
   Future<ClientServicesData> fetch() => _fetch();
+}
+
+class _FakeApprovalsRepository implements ApprovalsRepository {
+  @override
+  Future<void> addComment({
+    required ClientApproval approval,
+    required String body,
+  }) async {}
+
+  @override
+  Future<List<ClientApproval>> fetchApprovals() async => const [];
+
+  @override
+  Future<ClientApproval?> fetchApproval(String id) async => null;
+
+  @override
+  Future<List<ClientComment>> fetchComments(String approvalId) async =>
+      const [];
+
+  @override
+  Future<void> decideApproval({
+    required String approvalId,
+    required String decision,
+    required String? comment,
+  }) async {}
 }
