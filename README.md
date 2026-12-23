@@ -1,17 +1,26 @@
-# karmaa_client
+# Karmaa Client
 
-A new Flutter project.
+The client portal login phase for Android, iOS, and web.
 
-## Getting Started
+## Local configuration
 
-This project is a starting point for a Flutter application.
+Create a local `env.json` in the project root (it is ignored by Git):
 
-A few resources to get you started if this is your first Flutter project:
+```json
+{
+  "SUPABASE_URL": "https://your-project.supabase.co",
+  "SUPABASE_ANON_KEY": "your-supabase-anon-key"
+}
+```
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+Use only the Supabase anon/publishable key; never put a service-role key in the
+client app. Start the app with:
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+```sh
+flutter run --dart-define-from-file=env.json
+```
+
+Login uses Supabase email/password authentication and then reads the signed-in
+user's `client_users` row (`id`, `name`, and `status`). The row must have
+`status = active`. Configure Supabase Row Level Security so clients can read
+only their own row.
