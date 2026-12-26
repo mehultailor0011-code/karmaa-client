@@ -70,6 +70,31 @@ class PaymentReceipt {
   final num? amount;
   final String? status;
   final String? serviceName;
+
+  bool get isPaid {
+    final normalized = status?.trim().toLowerCase();
+    return normalized == 'paid' ||
+        normalized == 'completed' ||
+        normalized == 'success';
+  }
+
+  bool isOverdue(DateTime now) {
+    final normalized = status?.trim().toLowerCase();
+    if (isPaid) return false;
+    if (normalized == 'overdue') return true;
+    final dueDate = date;
+    if (dueDate == null) return false;
+    final dueDay = DateTime(dueDate.year, dueDate.month, dueDate.day);
+    final today = DateTime(now.year, now.month, now.day);
+    return dueDay.isBefore(today);
+  }
+
+  bool get isOutstanding => !isPaid && amount != 0;
+
+  String statusFor(DateTime now) {
+    if (isPaid) return 'Paid';
+    return isOverdue(now) ? 'Overdue' : 'Pending';
+  }
 }
 
 List<PaymentReceipt> _readReceipts(Object? value) {
@@ -89,9 +114,17 @@ List<PaymentReceipt> _readReceipts(Object? value) {
         final receipt = Map<String, dynamic>.from(entry);
         return PaymentReceipt(
           date: _date(
-            receipt['date'] ?? receipt['receipt_date'] ?? receipt['created_at'],
+            receipt['due_date'] ??
+                receipt['dueDate'] ??
+                receipt['next_due_date'] ??
+                receipt['payment_date'] ??
+                receipt['date'] ??
+                receipt['receipt_date'] ??
+                receipt['created_at'],
           ),
-          amount: _number(receipt['amount'] ?? receipt['paid']),
+          amount: _number(
+            receipt['amount'] ?? receipt['pending'] ?? receipt['paid'],
+          ),
           status: _string(receipt['status']),
           serviceName: _string(
             receipt['service_name'] ?? receipt['serviceName'],

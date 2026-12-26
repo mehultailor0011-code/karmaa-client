@@ -10,7 +10,9 @@ import 'auth_controller.dart';
 import 'home_screen.dart';
 import 'login_screen.dart';
 import 'payments_screen.dart';
+import 'profile_screen.dart';
 import 'service_screens.dart';
+import 'theme_controller.dart';
 
 final supabaseClientProvider = Provider<SupabaseClient>(
   (_) => Supabase.instance.client,
@@ -36,6 +38,10 @@ final routerProvider = Provider<GoRouter>((ref) {
     },
     routes: [
       GoRoute(path: '/login', builder: (context, state) => const LoginScreen()),
+      GoRoute(
+        path: '/profile',
+        builder: (context, state) => const ProfileScreen(),
+      ),
       StatefulShellRoute.indexedStack(
         builder: (context, state, navigationShell) =>
             AppShell(navigationShell: navigationShell),
@@ -106,7 +112,7 @@ class MyApp extends ConsumerWidget {
       debugShowCheckedModeBanner: false,
       theme: buildAppTheme(Brightness.light),
       darkTheme: buildAppTheme(Brightness.dark),
-      themeMode: ThemeMode.system,
+      themeMode: ref.watch(appThemeModeProvider),
       routerConfig: ref.watch(routerProvider),
     );
   }

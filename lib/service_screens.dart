@@ -6,7 +6,46 @@ import 'package:url_launcher/url_launcher.dart';
 import 'app_ui.dart';
 import 'approvals_repository.dart';
 import 'client_services_repository.dart';
+import 'payments_repository.dart';
 import 'service_activity_repository.dart';
+
+class _ServiceNameCard extends StatelessWidget {
+  const _ServiceNameCard({required this.service});
+
+  final ClientService service;
+
+  @override
+  Widget build(BuildContext context) {
+    final expired = service.daysLeft != null && service.daysLeft! < 0;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                service.name ?? '-',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
+            ),
+            const SizedBox(width: 8),
+            StatusPill(
+              label: expired ? 'Khatam' : 'Active',
+              backgroundColor: expired
+                  ? Theme.of(context).colorScheme.errorContainer
+                  : Theme.of(context).colorScheme.tertiaryContainer,
+              foregroundColor: expired
+                  ? Theme.of(context).colorScheme.onErrorContainer
+                  : Theme.of(context).colorScheme.onTertiaryContainer,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
 
 class ServicesScreen extends ConsumerStatefulWidget {
   const ServicesScreen({super.key});
@@ -16,29 +55,19 @@ class ServicesScreen extends ConsumerStatefulWidget {
 }
 
 class _ServicesScreenState extends ConsumerState<ServicesScreen> {
-  late Future<ClientServicesData> _future;
-
-  @override
-  void initState() {
-    super.initState();
-    _future = ref.read(clientServicesRepositoryProvider).fetch();
-  }
-
   Future<void> _refresh() async {
-    final future = ref.read(clientServicesRepositoryProvider).fetch();
-    setState(() {
-      _future = future;
-    });
+    ref.invalidate(clientServicesDataProvider);
+    final future = ref.read(clientServicesDataProvider.future);
     await future.then<void>((_) {}, onError: (Object _) {});
   }
 
   @override
   Widget build(BuildContext context) {
-    return FutureBuilder<ClientServicesData>(
-      future: _future,
-      builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
-          return _refreshable(
+    return ref
+        .watch(clientServicesDataProvider)
+        .when(
+          skipLoadingOnRefresh: false,
+          loading: () => _refreshable(
             ListView(
               physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.all(16),
@@ -50,55 +79,52 @@ class _ServicesScreenState extends ConsumerState<ServicesScreen> {
                 _ServiceSkeleton(),
               ],
             ),
-          );
-        }
-        if (snapshot.hasError) {
-          return _refreshable(
-            _messageList(context, 'Services load nahi ho sakin', retry: true),
-          );
-        }
-
-        final services = snapshot.data?.services ?? const <ClientService>[];
-        if (services.isEmpty) {
-          return _refreshable(
-            ListView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.all(16),
-              children: const [
-                AppEmptyState(
-                  icon: Icons.grid_view_rounded,
-                  message: 'Abhi koi service nahi hai',
-                ),
-              ],
-            ),
-          );
-        }
-
-        return _refreshable(
-          ListView.separated(
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.all(16),
-            itemCount: services.length + 1,
-            separatorBuilder: (context, index) => const SizedBox(height: 12),
-            itemBuilder: (context, index) {
-              if (index == 0) {
-                return Text(
-                  'Aapki services',
-                  style: Theme.of(context).textTheme.titleLarge,
-                );
-              }
-              final service = services[index - 1];
-              return ServiceCard(
-                service: service,
-                onTap: service.id == null
-                    ? null
-                    : () => context.push('/services/${service.id}'),
-              );
-            },
           ),
+          error: (error, stackTrace) => _refreshable(
+            _messageList(context, 'Services load nahi ho sakin', retry: true),
+          ),
+          data: (data) {
+            final services = data.services;
+            if (services.isEmpty) {
+              return _refreshable(
+                ListView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: const EdgeInsets.all(16),
+                  children: const [
+                    AppEmptyState(
+                      icon: Icons.grid_view_rounded,
+                      message: 'Abhi koi service nahi hai',
+                    ),
+                  ],
+                ),
+              );
+            }
+            return _refreshable(
+              ListView.separated(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.all(16),
+                itemCount: services.length + 1,
+                separatorBuilder: (context, index) =>
+                    const SizedBox(height: 12),
+                itemBuilder: (context, index) {
+                  if (index == 0) {
+                    return Text(
+                      'Aapki services',
+                      style: Theme.of(context).textTheme.titleLarge,
+                    );
+                  }
+                  final service = services[index - 1];
+                  return ServiceCard(
+                    service: service,
+                    onTap: service.id == null
+                        ? null
+                        : () => context.push('/services/${service.id}'),
+                  );
+                },
+              ),
+            );
+          },
         );
-      },
-    );
   }
 
   Widget _messageList(
@@ -140,104 +166,47 @@ class ServiceDetailScreen extends ConsumerStatefulWidget {
 }
 
 class _ServiceDetailScreenState extends ConsumerState<ServiceDetailScreen> {
-  late Future<ClientService?> _future;
-
-  @override
-  void initState() {
-    super.initState();
-    _future = _load();
-  }
-
-  Future<ClientService?> _load() async {
-    final data = await ref.read(clientServicesRepositoryProvider).fetch();
-    for (final service in data.services) {
-      if (service.id == widget.serviceId) return service;
-    }
-    return null;
-  }
-
   Future<void> _refresh() async {
-    final future = _load();
-    setState(() {
-      _future = future;
-    });
-    final serviceId = widget.serviceId;
-    ref.invalidate(clientFilesProvider(serviceId));
-    ref.invalidate(serviceCommentsProvider(serviceId));
-    await future.then<void>((_) {}, onError: (Object _) {});
+    ref.invalidate(clientServicesDataProvider);
+    ref.invalidate(clientServiceProvider(widget.serviceId));
+    ref.invalidate(clientFilesProvider(widget.serviceId));
+    ref.invalidate(clientUpdatesProvider(widget.serviceId));
+    ref.invalidate(serviceCommentsProvider(widget.serviceId));
+    ref.invalidate(clientApprovalsProvider);
+    ref.invalidate(clientPaymentsProvider);
+    await ref
+        .read(clientServiceProvider(widget.serviceId).future)
+        .then<void>((_) {}, onError: (Object _) {});
   }
 
   @override
   Widget build(BuildContext context) {
-    return FutureBuilder<ClientService?>(
-      future: _future,
-      builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
-          return RefreshIndicator(
+    return ref
+        .watch(clientServiceProvider(widget.serviceId))
+        .when(
+          skipLoadingOnRefresh: false,
+          loading: () => RefreshIndicator(
             onRefresh: _refresh,
             child: ListView(
               physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.all(16),
               children: const [_ServiceSkeleton(), _ServiceSkeleton()],
             ),
-          );
-        }
-        if (snapshot.hasError) {
-          return _detailMessage('Service load nahi ho saki', retry: true);
-        }
-        final service = snapshot.data;
-        if (service == null) return _detailMessage('Service nahi mili');
-
-        return RefreshIndicator(
-          onRefresh: _refresh,
-          child: ListView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.all(16),
-            children: [
-              ServiceCard(service: service),
-              const SizedBox(height: 12),
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(20),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Service details',
-                        style: Theme.of(context).textTheme.titleMedium,
-                      ),
-                      const SizedBox(height: 16),
-                      _ServiceDateRow(
-                        icon: Icons.event_available_outlined,
-                        label: 'Start date',
-                        date: service.startDate,
-                      ),
-                      const SizedBox(height: 12),
-                      _ServiceDateRow(
-                        icon: Icons.event_outlined,
-                        label: 'End date',
-                        date: service.endDate,
-                      ),
-                      const SizedBox(height: 12),
-                      Row(
-                        children: [
-                          const Icon(Icons.payments_outlined, size: 20),
-                          const SizedBox(width: 10),
-                          const Expanded(child: Text('Pending amount')),
-                          Text(formatRupees(service.pending)),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-              _ServiceActivitySection(service: service),
-            ],
           ),
+          error: (error, stackTrace) =>
+              _detailMessage('Service load nahi ho saki', retry: true),
+          data: (service) {
+            if (service == null) return _detailMessage('Service nahi mili');
+            return RefreshIndicator(
+              onRefresh: _refresh,
+              child: ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.all(16),
+                children: [_ServiceActivitySection(service: service)],
+              ),
+            );
+          },
         );
-      },
-    );
   }
 
   Widget _detailMessage(String message, {bool retry = false}) {
@@ -355,11 +324,197 @@ class _ServiceActivitySectionState
     final serviceId = widget.service.id;
     if (serviceId == null) return const SizedBox.shrink();
     final files = ref.watch(clientFilesProvider(serviceId));
+    final updates = ref.watch(clientUpdatesProvider(serviceId));
     final comments = ref.watch(serviceCommentsProvider(serviceId));
+    final approvals = ref.watch(clientApprovalsProvider);
+    final payments = ref.watch(clientPaymentsProvider);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('Files', style: Theme.of(context).textTheme.titleLarge),
+        _ServiceNameCard(service: widget.service),
+        const SizedBox(height: 18),
+        _sectionTitle(context, 'Progress'),
+        const SizedBox(height: 8),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Completion',
+                        style: Theme.of(context).textTheme.titleSmall,
+                      ),
+                    ),
+                    Text(
+                      '${_percentLabel(_progress(widget.service.progressPercent))}%',
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                LinearProgressIndicator(
+                  minHeight: 8,
+                  value: _progress(widget.service.progressPercent),
+                  borderRadius: BorderRadius.circular(8),
+                  backgroundColor: Theme.of(context)
+                      .colorScheme
+                      .surfaceContainerHighest,
+                ),
+                const SizedBox(height: 16),
+                Text(
+                  'Milestones',
+                  style: Theme.of(context).textTheme.labelLarge,
+                ),
+                const SizedBox(height: 6),
+                updates.when(
+                  loading: () => const AppSkeleton(width: double.infinity),
+                  error: (error, stackTrace) => _inlineRetry(
+                    'Milestones load nahi ho sake',
+                    () => ref.invalidate(clientUpdatesProvider(serviceId)),
+                  ),
+                  data: (items) {
+                    final milestones = items.where((item) => item.isMilestone);
+                    if (milestones.isEmpty) {
+                      return Text(
+                        'Abhi koi milestone nahi',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      );
+                    }
+                    return Column(
+                      children: [
+                        for (final milestone in milestones)
+                          ListTile(
+                            contentPadding: EdgeInsets.zero,
+                            dense: true,
+                            leading: const Icon(Icons.flag_outlined),
+                            title: Text(milestone.title ?? '-'),
+                            subtitle: Text(
+                              milestone.body ??
+                                  formatAppDate(milestone.createdAt),
+                            ),
+                          ),
+                      ],
+                    );
+                  },
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 18),
+        _sectionTitle(context, 'Timeline'),
+        const SizedBox(height: 8),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              children: [
+                _ServiceDateRow(
+                  icon: Icons.event_available_outlined,
+                  label: 'Start',
+                  date: widget.service.startDate,
+                ),
+                const SizedBox(height: 12),
+                _ServiceDateRow(
+                  icon: Icons.event_outlined,
+                  label: 'End',
+                  date: widget.service.endDate,
+                ),
+                const Divider(height: 24),
+                updates.when(
+                  loading: () => const AppSkeleton(width: double.infinity),
+                  error: (error, stackTrace) => _inlineRetry(
+                    'Timeline load nahi ho saki',
+                    () => ref.invalidate(clientUpdatesProvider(serviceId)),
+                  ),
+                  data: (items) {
+                    if (items.isEmpty) {
+                      return const Padding(
+                        padding: EdgeInsets.all(12),
+                        child: Text('Abhi koi update nahi'),
+                      );
+                    }
+                    return Column(
+                      children: [
+                        for (final update in items)
+                          ListTile(
+                            contentPadding: EdgeInsets.zero,
+                            leading: const Icon(Icons.circle_outlined),
+                            title: Text(update.title ?? 'Update'),
+                            subtitle: Text(
+                              '${update.body ?? '-'}\n${formatAppDateTime(update.createdAt)}',
+                            ),
+                            isThreeLine: true,
+                          ),
+                      ],
+                    );
+                  },
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 18),
+        _sectionTitle(context, 'Payments'),
+        const SizedBox(height: 8),
+        payments.when(
+          loading: () => const Card(
+            child: Padding(
+              padding: EdgeInsets.all(16),
+              child: AppSkeleton(width: double.infinity),
+            ),
+          ),
+          error: (error, stackTrace) => _retryCard(
+            context,
+            'Payments load nahi ho sake: $error',
+            () => ref.invalidate(clientPaymentsProvider),
+          ),
+          data: (rows) {
+            final servicePayment = rows.where(
+              (payment) => payment.serviceId == serviceId,
+            );
+            if (servicePayment.isEmpty) {
+              return const Card(
+                child: Padding(
+                  padding: EdgeInsets.all(16),
+                  child: Text('Is service ke payments nahi mile'),
+                ),
+              );
+            }
+            final payment = servicePayment.first;
+            return Card(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  children: [
+                    _paymentValue(context, 'Total', payment.total),
+                    const SizedBox(height: 12),
+                    _paymentValue(context, 'Paid', payment.paid),
+                    const SizedBox(height: 12),
+                    _paymentValue(context, 'Pending', payment.pending),
+                    if (payment.receipts.isNotEmpty) ...[
+                      const Divider(height: 24),
+                      for (final item in payment.receipts)
+                        ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(formatRupees(item.amount)),
+                          subtitle: Text(formatAppDate(item.date)),
+                          trailing: StatusPill(
+                            label: item.statusFor(DateTime.now()),
+                          ),
+                        ),
+                    ],
+                  ],
+                ),
+              ),
+            );
+          },
+        ),
+        const SizedBox(height: 18),
+        _sectionTitle(context, 'Files'),
         const SizedBox(height: 8),
         files.when(
           loading: () => const Card(
@@ -370,7 +525,7 @@ class _ServiceActivitySectionState
           ),
           error: (error, stackTrace) => _retryCard(
             context,
-            'Files load nahi ho sakin',
+            'Files load nahi ho sakin: $error',
             () => ref.invalidate(clientFilesProvider(serviceId)),
           ),
           data: (items) => items.isEmpty
@@ -395,8 +550,52 @@ class _ServiceActivitySectionState
                   ),
                 ),
         ),
-        const SizedBox(height: 20),
-        Text('Comments', style: Theme.of(context).textTheme.titleLarge),
+        const SizedBox(height: 18),
+        _sectionTitle(context, 'Approvals'),
+        const SizedBox(height: 8),
+        approvals.when(
+          loading: () => const Card(
+            child: Padding(
+              padding: EdgeInsets.all(16),
+              child: AppSkeleton(width: double.infinity),
+            ),
+          ),
+          error: (error, stackTrace) => _retryCard(
+            context,
+            'Approvals load nahi ho sakin',
+            () => ref.invalidate(clientApprovalsProvider),
+          ),
+          data: (items) {
+            final serviceApprovals = items
+                .where((approval) => approval.serviceId == serviceId)
+                .toList(growable: false);
+            if (serviceApprovals.isEmpty) {
+              return const Card(
+                child: Padding(
+                  padding: EdgeInsets.all(16),
+                  child: Text('Is service ke liye koi approval nahi'),
+                ),
+              );
+            }
+            return Card(
+              child: Column(
+                children: [
+                  for (final approval in serviceApprovals)
+                    ListTile(
+                      title: Text(approval.title ?? '-'),
+                      subtitle: Text(formatAppDate(approval.createdAt)),
+                      trailing: StatusPill(label: approval.status ?? '-'),
+                      onTap: approval.id == null
+                          ? null
+                          : () => context.push('/approvals/${approval.id}'),
+                    ),
+                ],
+              ),
+            );
+          },
+        ),
+        const SizedBox(height: 18),
+        _sectionTitle(context, 'Comments'),
         const SizedBox(height: 8),
         comments.when(
           loading: () => const Card(
@@ -465,17 +664,49 @@ class _ServiceActivitySectionState
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
-        child: Row(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Expanded(child: Text(message)),
-            IconButton(
-              tooltip: 'Retry',
-              onPressed: retry,
-              icon: const Icon(Icons.refresh),
+            Text(message),
+            const SizedBox(height: 8),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: retry,
+                icon: const Icon(Icons.refresh),
+                label: const Text('Retry'),
+              ),
             ),
           ],
         ),
       ),
+    );
+  }
+
+  Widget _inlineRetry(String message, VoidCallback retry) {
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: TextButton.icon(
+        onPressed: retry,
+        icon: const Icon(Icons.refresh),
+        label: Text(message),
+      ),
+    );
+  }
+
+  Widget _sectionTitle(BuildContext context, String title) {
+    return Text(title, style: Theme.of(context).textTheme.titleLarge);
+  }
+
+  Widget _paymentValue(BuildContext context, String label, num? amount) {
+    return Row(
+      children: [
+        Expanded(child: Text(label)),
+        Text(
+          formatRupees(amount),
+          style: Theme.of(context).textTheme.titleSmall,
+        ),
+      ],
     );
   }
 }
@@ -537,11 +768,11 @@ class ServiceCard extends StatelessWidget {
             ).isBefore(_today()));
     final nearEnd = !expired && remaining != null && remaining < 7;
     final scheme = Theme.of(context).colorScheme;
-    final statusColor = expired
-        ? scheme.error
+    final statusForeground = expired
+        ? scheme.onErrorContainer
         : nearEnd
-        ? const Color(0xFFB45309)
-        : const Color(0xFF15803D);
+        ? scheme.onSecondaryContainer
+        : scheme.onTertiaryContainer;
     final status = expired
         ? 'Khatam'
         : remaining == null
@@ -579,8 +810,12 @@ class ServiceCard extends StatelessWidget {
                   const SizedBox(width: 10),
                   StatusPill(
                     label: serviceStatus,
-                    backgroundColor: statusColor.withValues(alpha: 0.12),
-                    foregroundColor: statusColor,
+                    backgroundColor: expired
+                        ? scheme.errorContainer
+                        : nearEnd
+                        ? scheme.secondaryContainer
+                        : scheme.tertiaryContainer,
+                    foregroundColor: statusForeground,
                   ),
                 ],
               ),
@@ -620,8 +855,12 @@ class ServiceCard extends StatelessWidget {
                       children: [
                         StatusPill(
                           label: status,
-                          backgroundColor: statusColor.withValues(alpha: 0.12),
-                          foregroundColor: statusColor,
+                          backgroundColor: expired
+                              ? scheme.errorContainer
+                              : nearEnd
+                              ? scheme.secondaryContainer
+                              : scheme.tertiaryContainer,
+                          foregroundColor: statusForeground,
                         ),
                       ],
                     ),
@@ -659,12 +898,16 @@ class ServiceCard extends StatelessWidget {
                     color: scheme.onSurfaceVariant,
                   ),
                   const SizedBox(width: 8),
-                  const Expanded(child: Text('Pending amount')),
-                  Text(
-                    formatRupees(service.pending),
-                    style: Theme.of(context).textTheme.titleSmall
-                        ?.copyWith(fontWeight: FontWeight.w700),
-                  ),
+                  if (service.pending == 0)
+                    const StatusPill(label: 'Paid in full')
+                  else ...[
+                    const Expanded(child: Text('Pending amount')),
+                    Text(
+                      formatRupees(service.pending),
+                      style: Theme.of(context).textTheme.titleSmall
+                          ?.copyWith(fontWeight: FontWeight.w700),
+                    ),
+                  ],
                 ],
               ),
             ],

@@ -7,12 +7,32 @@ final approvalsRepositoryProvider = Provider<ApprovalsRepository>(
   (ref) => SupabaseApprovalsRepository(ref.watch(supabaseClientProvider)),
 );
 
+final clientApprovalsProvider = FutureProvider<List<ClientApproval>>((ref) {
+  return ref.watch(approvalsRepositoryProvider).fetchApprovals();
+}, retry: (retryCount, error) => null);
+
 final pendingApprovalCountProvider = FutureProvider<int>((ref) async {
-  final approvals = await ref
-      .watch(approvalsRepositoryProvider)
-      .fetchApprovals();
+  final approvals = await ref.watch(clientApprovalsProvider.future);
   return approvals.where((approval) => approval.status == 'pending').length;
 }, retry: (retryCount, error) => null);
+
+final approvalDetailProvider =
+    FutureProvider.family<ApprovalDetailData, String>((ref, id) async {
+      final repository = ref.watch(approvalsRepositoryProvider);
+      final approval = await repository.fetchApproval(id);
+      if (approval == null) {
+        return const ApprovalDetailData(approval: null, comments: []);
+      }
+      final comments = await repository.fetchComments(id);
+      return ApprovalDetailData(approval: approval, comments: comments);
+    }, retry: (retryCount, error) => null);
+
+class ApprovalDetailData {
+  const ApprovalDetailData({required this.approval, required this.comments});
+
+  final ClientApproval? approval;
+  final List<ClientComment> comments;
+}
 
 abstract interface class ApprovalsRepository {
   Future<List<ClientApproval>> fetchApprovals();

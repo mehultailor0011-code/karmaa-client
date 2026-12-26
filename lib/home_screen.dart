@@ -7,6 +7,7 @@ import 'approvals_repository.dart';
 import 'client_profile_repository.dart';
 import 'client_services_repository.dart';
 import 'main.dart' show authControllerProvider;
+import 'payments_repository.dart';
 import 'service_screens.dart';
 
 class HomeScreen extends ConsumerStatefulWidget {
@@ -19,11 +20,16 @@ class HomeScreen extends ConsumerStatefulWidget {
 class _HomeScreenState extends ConsumerState<HomeScreen> {
   Future<void> _refresh() async {
     ref.invalidate(clientServicesDataProvider);
+    ref.invalidate(clientPaymentsProvider);
+    ref.invalidate(clientApprovalsProvider);
     ref.invalidate(clientBusinessNameProvider);
     ref.invalidate(pendingApprovalCountProvider);
     await Future.wait([
       ref
           .read(clientServicesDataProvider.future)
+          .then<void>((_) {}, onError: (Object _) {}),
+      ref
+          .read(clientPaymentsProvider.future)
           .then<void>((_) {}, onError: (Object _) {}),
       ref
           .read(clientBusinessNameProvider.future)
@@ -92,6 +98,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
               children: [
                 _GreetingCard(name: name, businessName: businessName),
+                const SizedBox(height: 14),
+                const _ActionNeededStrip(),
                 const SizedBox(height: 14),
                 _PaymentSummaryCard(data: data),
                 const SizedBox(height: 24),
@@ -213,6 +221,77 @@ class _GreetingCard extends StatelessWidget {
   }
 }
 
+class _ActionNeededStrip extends ConsumerWidget {
+  const _ActionNeededStrip();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final pendingCount = ref
+        .watch(pendingApprovalCountProvider)
+        .when(
+          data: (count) => count,
+          loading: () => 0,
+          error: (error, stackTrace) => 0,
+        );
+    final payments = ref.watch(clientPaymentsProvider);
+    final nextDue = payments.when(
+      data: _findNextUnpaidPayment,
+      loading: () => null,
+      error: (error, stackTrace) => null,
+    );
+    if (pendingCount == 0 && nextDue == null) return const SizedBox.shrink();
+
+    return Card(
+      color: Theme.of(context).colorScheme.primaryContainer,
+      child: Column(
+        children: [
+          if (pendingCount > 0)
+            ListTile(
+              minVerticalPadding: 12,
+              leading: const Icon(Icons.fact_check_outlined),
+              title: Text('$pendingCount pending approvals'),
+              subtitle: const Text('Approvals review karein'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => context.go('/approvals'),
+            ),
+          if (nextDue != null)
+            ListTile(
+              minVerticalPadding: 12,
+              leading: const Icon(Icons.event_outlined),
+              title: Text('Next payment due · ${formatAppDate(nextDue.date)}'),
+              subtitle: Text(formatRupees(nextDue.amount)),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => context.go('/payments'),
+            ),
+        ],
+      ),
+    );
+  }
+
+  PaymentReceipt? _findNextUnpaidPayment(List<ClientPayment> payments) {
+    final today = DateTime.now();
+    final items =
+        payments
+            .expand((payment) => payment.receipts)
+            .where(
+              (item) =>
+                  item.isOutstanding && item.date != null && item.amount != 0,
+            )
+            .toList()
+          ..sort((a, b) => a.date!.compareTo(b.date!));
+    final future = items.where((item) {
+      final date = item.date!;
+      return !DateTime(
+        date.year,
+        date.month,
+        date.day,
+      ).isBefore(DateTime(today.year, today.month, today.day));
+    });
+    if (future.isNotEmpty) return future.first;
+    return items.isEmpty ? null : items.last;
+  }
+}
+
 class _PaymentSummaryCard extends StatelessWidget {
   const _PaymentSummaryCard({required this.data});
 
@@ -220,6 +299,7 @@ class _PaymentSummaryCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     final paid = data.paid;
     final total = data.total;
     final progress = paid == null || total == null || total <= 0
@@ -254,7 +334,7 @@ class _PaymentSummaryCard extends StatelessWidget {
                   child: _AmountValue(
                     label: 'Paid',
                     amount: data.paid,
-                    color: const Color(0xFF15803D),
+                    color: scheme.tertiary,
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -262,7 +342,7 @@ class _PaymentSummaryCard extends StatelessWidget {
                   child: _AmountValue(
                     label: 'Pending',
                     amount: data.pending,
-                    color: const Color(0xFFB45309),
+                    color: scheme.secondary,
                   ),
                 ),
               ],
@@ -288,8 +368,8 @@ class _PaymentSummaryCard extends StatelessWidget {
               child: LinearProgressIndicator(
                 minHeight: 9,
                 value: progress.toDouble(),
-                color: const Color(0xFF15803D),
-                backgroundColor: const Color(0xFFB45309).withValues(alpha: 0.2),
+                color: scheme.tertiary,
+                backgroundColor: scheme.secondary.withValues(alpha: 0.2),
               ),
             ),
           ],

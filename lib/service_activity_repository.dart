@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -22,8 +23,17 @@ final serviceCommentsProvider =
           .fetchServiceComments(serviceId);
     }, retry: (retryCount, error) => null);
 
+final clientUpdatesProvider = FutureProvider.family<List<ClientUpdate>, String>(
+  (ref, serviceId) {
+    return ref.watch(serviceActivityRepositoryProvider).fetchUpdates(serviceId);
+  },
+  retry: (retryCount, error) => null,
+);
+
 abstract interface class ServiceActivityRepository {
   Future<List<ClientFile>> fetchFiles(String serviceId);
+
+  Future<List<ClientUpdate>> fetchUpdates(String serviceId);
 
   Future<List<ClientComment>> fetchServiceComments(String serviceId);
 
@@ -43,14 +53,48 @@ class SupabaseServiceActivityRepository implements ServiceActivityRepository {
 
   @override
   Future<List<ClientFile>> fetchFiles(String serviceId) async {
+    try {
+      final rows = await _client
+          .from('client_files')
+          .select('*')
+          .eq('service_id', serviceId);
+      return rows
+          .whereType<Map>()
+          .map((row) => ClientFile.fromRow(Map<String, dynamic>.from(row)))
+          .toList(growable: false);
+    } on PostgrestException catch (error, stackTrace) {
+      _logPostgrestFailure(
+        operation: "client_files.select('*').eq('service_id', ...)",
+        error: error,
+        stackTrace: stackTrace,
+      );
+      rethrow;
+    } catch (error, stackTrace) {
+      _logFailure(
+        operation: "client_files.select('*').eq('service_id', ...)",
+        error: error,
+        stackTrace: stackTrace,
+      );
+      rethrow;
+    }
+  }
+
+  @override
+  Future<List<ClientUpdate>> fetchUpdates(String serviceId) async {
     final rows = await _client
-        .from('client_files')
+        .from('client_updates')
         .select('*')
         .eq('service_id', serviceId);
-    return rows
+    final updates = rows
         .whereType<Map>()
-        .map((row) => ClientFile.fromRow(Map<String, dynamic>.from(row)))
-        .toList(growable: false);
+        .map((row) => ClientUpdate.fromRow(Map<String, dynamic>.from(row)))
+        .toList();
+    updates.sort((a, b) {
+      if (a.createdAt == null) return 1;
+      if (b.createdAt == null) return -1;
+      return a.createdAt!.compareTo(b.createdAt!);
+    });
+    return updates;
   }
 
   @override
@@ -93,10 +137,29 @@ class SupabaseServiceActivityRepository implements ServiceActivityRepository {
       throw StateError('File ka storage bucket ya path nahi mila.');
     }
 
-    final signedUrl = await _client.storage
-        .from(bucket)
-        .createSignedUrl(path, 60);
-    return Uri.parse(signedUrl);
+    try {
+      final signedUrl = await _client.storage
+          .from(bucket)
+          .createSignedUrl(path, 60);
+      return Uri.parse(signedUrl);
+    } on StorageException catch (error, stackTrace) {
+      if (kDebugMode) {
+        debugPrint(
+          '[ServiceActivity] storage.from("$bucket").createSignedUrl(..., 60) '
+          'failed: statusCode=${error.statusCode}, error=${error.error}, '
+          'message=${error.message}',
+        );
+        debugPrintStack(stackTrace: stackTrace);
+      }
+      rethrow;
+    } catch (error, stackTrace) {
+      _logFailure(
+        operation: 'storage.from("$bucket").createSignedUrl(..., 60)',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      rethrow;
+    }
   }
 }
 
@@ -141,6 +204,43 @@ class ClientFile {
   final DateTime? createdAt;
 }
 
+class ClientUpdate {
+  const ClientUpdate({
+    required this.title,
+    required this.body,
+    required this.kind,
+    required this.createdAt,
+  });
+
+  factory ClientUpdate.fromRow(Map<String, dynamic> row) {
+    return ClientUpdate(
+      title: _readFirstString(row, const ['title', 'name', 'label']),
+      body: _readFirstString(row, const [
+        'body',
+        'message',
+        'description',
+        'content',
+      ]),
+      kind: _readFirstString(row, const [
+        'type',
+        'kind',
+        'category',
+        'update_type',
+      ]),
+      createdAt: _readDate(
+        row['created_at'] ?? row['updated_at'] ?? row['date'],
+      ),
+    );
+  }
+
+  final String? title;
+  final String? body;
+  final String? kind;
+  final DateTime? createdAt;
+
+  bool get isMilestone => kind?.toLowerCase().contains('milestone') ?? false;
+}
+
 String? _readString(Object? value) => value is String ? value : null;
 
 String? _readFirstString(Map<String, dynamic> row, List<String> keys) {
@@ -154,4 +254,32 @@ String? _readFirstString(Map<String, dynamic> row, List<String> keys) {
 DateTime? _readDate(Object? value) {
   if (value is! String) return null;
   return DateTime.tryParse(value);
+}
+
+void _logPostgrestFailure({
+  required String operation,
+  required PostgrestException error,
+  required StackTrace stackTrace,
+}) {
+  if (!kDebugMode) return;
+  final status = int.tryParse(error.code ?? '');
+  final statusLabel =
+      status?.toString() ?? 'not exposed by PostgREST exception';
+  debugPrint(
+    '[ServiceActivity] $operation failed: httpStatus=$statusLabel, '
+    'apiCode=${status == null ? error.code : null}, '
+    'message=${error.message}, '
+    'details=${error.details}, hint=${error.hint}',
+  );
+  debugPrintStack(stackTrace: stackTrace);
+}
+
+void _logFailure({
+  required String operation,
+  required Object error,
+  required StackTrace stackTrace,
+}) {
+  if (!kDebugMode) return;
+  debugPrint('[ServiceActivity] $operation failed: $error');
+  debugPrintStack(stackTrace: stackTrace);
 }

@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -10,14 +11,18 @@ import 'package:karmaa_client/payments_screen.dart';
 import 'package:karmaa_client/service_screens.dart';
 
 void main() {
-  testWidgets('payments show Indian currency and receipt details at 360px', (
+  testWidgets('payment schedule groups months and hides zero rows at 320px', (
     tester,
   ) async {
-    tester.view.physicalSize = const Size(360, 800);
+    tester.view.physicalSize = const Size(320, 800);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     final client = _testClient();
+    final now = DateTime.now();
+    final paidDate = DateTime(now.year, now.month, 1);
+    final overdueDate = DateTime(now.year, now.month, now.day - 2);
+    final nextDueDate = DateTime(now.year, now.month + 1, 5);
 
     await tester.pumpWidget(
       ProviderScope(
@@ -32,10 +37,21 @@ void main() {
                 paid: 78000,
                 pending: 22000,
                 receipts: [
+                  PaymentReceipt(date: paidDate, amount: 78000, status: 'Paid'),
                   PaymentReceipt(
-                    date: DateTime(2026, 12, 1),
-                    amount: 78000,
-                    status: 'Paid',
+                    date: nextDueDate,
+                    amount: 10000,
+                    status: 'pending',
+                  ),
+                  PaymentReceipt(
+                    date: overdueDate,
+                    amount: 3000,
+                    status: 'pending',
+                  ),
+                  PaymentReceipt(
+                    date: DateTime(now.year, now.month + 2, 1),
+                    amount: 0,
+                    status: 'pending',
                   ),
                 ],
               ),
@@ -48,8 +64,27 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('₹78,000'), findsAtLeastNWidgets(1));
-    expect(find.text('01 Dec 2026'), findsOneWidget);
-    expect(find.text('Paid'), findsNWidgets(2));
+    final paidDateLabel = DateFormat('dd MMM yyyy').format(paidDate);
+    await tester.scrollUntilVisible(find.text(paidDateLabel), 200);
+    expect(find.text(paidDateLabel), findsOneWidget);
+    expect(find.text('Payment schedule'), findsOneWidget);
+    expect(find.text('Next due'), findsOneWidget);
+    expect(find.text('Overdue'), findsAtLeastNWidgets(1));
+    expect(find.text('Upcoming'), findsOneWidget);
+    expect(find.text('Paid'), findsAtLeastNWidgets(2));
+    expect(
+      find.text(DateFormat('MMMM yyyy').format(paidDate)),
+      findsAtLeastNWidgets(1),
+    );
+    expect(
+      find.text(DateFormat('MMMM yyyy').format(nextDueDate)),
+      findsOneWidget,
+    );
+    expect(find.text('₹0'), findsNothing);
+    expect(
+      find.text(DateFormat('dd MMM yyyy').format(nextDueDate)),
+      findsAtLeastNWidgets(2),
+    );
     expect(tester.takeException(), isNull);
 
     await tester.pumpWidget(const SizedBox.shrink());
@@ -97,7 +132,10 @@ void main() {
 
     expect(find.text('0%'), findsOneWidget);
     expect(find.text('6 din baaki'), findsOneWidget);
-    expect(find.text('01 Dec 2026'), findsOneWidget);
+    expect(
+      find.text(DateFormat('dd MMM yyyy').format(DateTime(2026, 12, 1))),
+      findsOneWidget,
+    );
     expect(find.text('₹78,000'), findsOneWidget);
     expect(tester.takeException(), isNull);
 

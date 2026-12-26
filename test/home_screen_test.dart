@@ -11,6 +11,7 @@ import 'package:karmaa_client/approvals_repository.dart';
 import 'package:karmaa_client/app_ui.dart';
 import 'package:karmaa_client/home_screen.dart';
 import 'package:karmaa_client/main.dart';
+import 'package:karmaa_client/payments_repository.dart';
 
 void main() {
   testWidgets('shows inline skeleton while Home is loading', (tester) async {
@@ -103,6 +104,64 @@ void main() {
     expect(find.textContaining('receipt'), findsNothing);
   });
 
+  testWidgets('shows Home action strip only when work is pending', (
+    tester,
+  ) async {
+    final client = _testClient();
+    final payments = [
+      ClientPayment(
+        serviceId: 'service-1',
+        businessId: 'business-1',
+        total: 1000,
+        paid: 500,
+        pending: 500,
+        receipts: [
+          PaymentReceipt(
+            date: DateTime(2027, 1, 5),
+            amount: 500,
+            status: 'pending',
+          ),
+        ],
+      ),
+    ];
+    await tester.pumpWidget(
+      _app(
+        client,
+        _FakeRepository(
+          () async => const ClientServicesData(
+            services: [],
+            total: 1000,
+            paid: 500,
+            pending: 500,
+          ),
+        ),
+        payments: payments,
+        pendingCount: 2,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('2 pending approvals'), findsOneWidget);
+    expect(find.textContaining('Next payment due'), findsOneWidget);
+
+    await tester.pumpWidget(
+      _app(
+        client,
+        _FakeRepository(
+          () async => const ClientServicesData(
+            services: [],
+            total: 0,
+            paid: 0,
+            pending: 0,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('2 pending approvals'), findsNothing);
+    expect(find.textContaining('Next payment due'), findsNothing);
+  });
+
   testWidgets('shows empty state and retries a failed request', (tester) async {
     final client = _testClient();
     var attempts = 0;
@@ -141,13 +200,21 @@ SupabaseClient _testClient() => SupabaseClient(
   authOptions: const AuthClientOptions(autoRefreshToken: false),
 );
 
-Widget _app(SupabaseClient client, ClientServicesRepository repository) {
+Widget _app(
+  SupabaseClient client,
+  ClientServicesRepository repository, {
+  List<ClientPayment> payments = const [],
+  int pendingCount = 0,
+}) {
   return ProviderScope(
+    key: ValueKey(pendingCount),
     overrides: [
       supabaseClientProvider.overrideWithValue(client),
       clientServicesRepositoryProvider.overrideWithValue(repository),
       clientServicesDataProvider.overrideWith((ref) => repository.fetch()),
       clientBusinessNameProvider.overrideWith((ref) async => null),
+      clientPaymentsProvider.overrideWith((ref) async => payments),
+      pendingApprovalCountProvider.overrideWith((ref) async => pendingCount),
       approvalsRepositoryProvider.overrideWithValue(_FakeApprovalsRepository()),
     ],
     child: const MaterialApp(home: HomeScreen()),

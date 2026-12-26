@@ -13,6 +13,22 @@ class AppShell extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final location = GoRouter.of(context)
+        .routeInformationProvider
+        .value
+        .uri
+        .path;
+    final detailTitle = switch (location) {
+      final path when path.startsWith('/services/') => 'Service details',
+      final path when path.startsWith('/approvals/') => 'Approval details',
+      _ => null,
+    };
+    final branchNavigator = navigationShell
+        .route
+        .branches[navigationShell.currentIndex]
+        .navigatorKey
+        .currentState;
+    final showBack = detailTitle != null;
     final count = ref.watch(pendingApprovalCountProvider);
     final pendingCount = count.when(
       data: (value) => value,
@@ -23,32 +39,63 @@ class AppShell extends ConsumerWidget {
         ref.watch(authControllerProvider).profile?.name ?? 'Client';
     return Scaffold(
       appBar: AppBar(
-        title: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 32,
-              height: 32,
-              decoration: BoxDecoration(
-                color: brandNavy,
-                borderRadius: BorderRadius.circular(10),
+        leading: showBack
+            ? IconButton(
+                tooltip: 'Back',
+                onPressed: () {
+                  if (context.canPop()) {
+                    context.pop();
+                    return;
+                  }
+                  if (branchNavigator != null && branchNavigator.canPop()) {
+                    branchNavigator.pop();
+                    return;
+                  }
+                  context.go(
+                    location.startsWith('/services/')
+                        ? '/services'
+                        : '/approvals',
+                  );
+                },
+                icon: const Icon(Icons.arrow_back),
+              )
+            : null,
+        title: detailTitle != null
+            ? Text(detailTitle)
+            : Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 32,
+                    height: 32,
+                    decoration: BoxDecoration(
+                      color: brandNavy,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: const Icon(
+                      Icons.spa_rounded,
+                      size: 20,
+                      color: brandLime,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  const Flexible(
+                    child: Text(
+                      'Karmaa Client',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
               ),
-              child: const Icon(Icons.spa_rounded, size: 20, color: brandLime),
-            ),
-            const SizedBox(width: 10),
-            const Flexible(
-              child: Text(
-                'Karmaa Client',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-          ],
-        ),
         actions: [
           PopupMenuButton<String>(
             tooltip: 'Profile and account',
             onSelected: (value) async {
+              if (value == 'profile') {
+                await context.push('/profile');
+                return;
+              }
               if (value != 'logout') return;
               final signedOut = await ref
                   .read(authControllerProvider)
@@ -71,6 +118,17 @@ class AppShell extends ConsumerWidget {
                 child: Text(
                   clientName,
                   style: Theme.of(context).textTheme.titleSmall,
+                ),
+              ),
+              const PopupMenuDivider(),
+              const PopupMenuItem<String>(
+                value: 'profile',
+                child: Row(
+                  children: [
+                    Icon(Icons.person_outline),
+                    SizedBox(width: 12),
+                    Text('Profile'),
+                  ],
                 ),
               ),
               const PopupMenuDivider(),

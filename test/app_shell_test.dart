@@ -52,6 +52,43 @@ void main() {
       auth.dispose();
     });
   }
+
+  testWidgets('detail AppBar back returns to the same navigation tab', (
+    tester,
+  ) async {
+    final client = SupabaseClient(
+      'http://127.0.0.1:8000',
+      '',
+      authOptions: const AuthClientOptions(autoRefreshToken: false),
+    );
+    final auth = AuthController(client);
+    final router = _router();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authControllerProvider.overrideWithValue(auth),
+          pendingApprovalCountProvider.overrideWith((ref) async => 0),
+        ],
+        child: MaterialApp.router(routerConfig: router),
+      ),
+    );
+    router.go('/services');
+    await tester.pumpAndSettle();
+    router.push('/services/detail');
+    await tester.pumpAndSettle();
+
+    expect(find.text('Service details'), findsOneWidget);
+    expect(find.byTooltip('Back'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('Services content'), findsOneWidget);
+    expect(find.byTooltip('Back'), findsNothing);
+    expect(tester.takeException(), isNull);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    router.dispose();
+    auth.dispose();
+  });
 }
 
 GoRouter _router() {
@@ -77,6 +114,15 @@ StatefulShellBranch _branch(String path, String label) {
       GoRoute(
         path: path,
         builder: (context, state) => Center(child: Text(label)),
+        routes: path == '/services'
+            ? [
+                GoRoute(
+                  path: 'detail',
+                  builder: (context, state) =>
+                      const Center(child: Text('Service detail content')),
+                ),
+              ]
+            : const [],
       ),
     ],
   );

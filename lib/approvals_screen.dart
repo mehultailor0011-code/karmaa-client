@@ -13,19 +13,9 @@ class ApprovalsScreen extends ConsumerStatefulWidget {
 }
 
 class _ApprovalsScreenState extends ConsumerState<ApprovalsScreen> {
-  late Future<List<ClientApproval>> _approvalsFuture;
-
-  @override
-  void initState() {
-    super.initState();
-    _approvalsFuture = ref.read(approvalsRepositoryProvider).fetchApprovals();
-  }
-
   Future<void> _refresh() async {
-    final future = ref.read(approvalsRepositoryProvider).fetchApprovals();
-    setState(() {
-      _approvalsFuture = future;
-    });
+    ref.invalidate(clientApprovalsProvider);
+    final future = ref.read(clientApprovalsProvider.future);
     ref.invalidate(pendingApprovalCountProvider);
     await future.then<void>((_) {}, onError: (Object _) {});
   }
@@ -43,11 +33,11 @@ class _ApprovalsScreenState extends ConsumerState<ApprovalsScreen> {
             ],
           ),
           Expanded(
-            child: FutureBuilder<List<ClientApproval>>(
-              future: _approvalsFuture,
-              builder: (context, snapshot) {
-                if (snapshot.connectionState == ConnectionState.waiting) {
-                  return _refreshable(
+            child: ref
+                .watch(clientApprovalsProvider)
+                .when(
+                  skipLoadingOnRefresh: false,
+                  loading: () => _refreshable(
                     ListView(
                       physics: const AlwaysScrollableScrollPhysics(),
                       padding: const EdgeInsets.all(16),
@@ -59,21 +49,16 @@ class _ApprovalsScreenState extends ConsumerState<ApprovalsScreen> {
                         _ApprovalCardSkeleton(),
                       ],
                     ),
-                  );
-                }
-
-                if (snapshot.hasError) {
-                  return _refreshable(
+                  ),
+                  error: (error, stackTrace) => _refreshable(
                     ListView(
                       physics: const AlwaysScrollableScrollPhysics(),
                       padding: const EdgeInsets.all(24),
                       children: [
-                        const SizedBox(height: 96),
-                        const Text(
-                          'Approvals load nahi ho sakin',
-                          textAlign: TextAlign.center,
+                        const AppEmptyState(
+                          icon: Icons.cloud_off_outlined,
+                          message: 'Approvals load nahi ho sakin',
                         ),
-                        const SizedBox(height: 12),
                         Center(
                           child: FilledButton.icon(
                             onPressed: _refresh,
@@ -83,33 +68,31 @@ class _ApprovalsScreenState extends ConsumerState<ApprovalsScreen> {
                         ),
                       ],
                     ),
-                  );
-                }
+                  ),
+                  data: (approvals) {
+                    final pending = approvals
+                        .where((approval) => approval.status == 'pending')
+                        .toList(growable: false);
+                    final history = approvals
+                        .where((approval) => approval.status != 'pending')
+                        .toList(growable: false);
 
-                final approvals = snapshot.data ?? const <ClientApproval>[];
-                final pending = approvals
-                    .where((approval) => approval.status == 'pending')
-                    .toList(growable: false);
-                final history = approvals
-                    .where((approval) => approval.status != 'pending')
-                    .toList(growable: false);
-
-                return TabBarView(
-                  children: [
-                    _approvalList(
-                      context,
-                      pending,
-                      emptyMessage: 'Abhi koi pending approval nahi',
-                    ),
-                    _approvalList(
-                      context,
-                      history,
-                      emptyMessage: 'Abhi approval history nahi',
-                    ),
-                  ],
-                );
-              },
-            ),
+                    return TabBarView(
+                      children: [
+                        _approvalList(
+                          context,
+                          pending,
+                          emptyMessage: 'Abhi koi pending approval nahi',
+                        ),
+                        _approvalList(
+                          context,
+                          history,
+                          emptyMessage: 'Abhi approval history nahi',
+                        ),
+                      ],
+                    );
+                  },
+                ),
           ),
         ],
       ),
@@ -127,9 +110,9 @@ class _ApprovalsScreenState extends ConsumerState<ApprovalsScreen> {
         padding: const EdgeInsets.all(16),
         children: approvals.isEmpty
             ? [
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 48),
-                  child: Center(child: Text(emptyMessage)),
+                AppEmptyState(
+                  icon: Icons.checklist_rounded,
+                  message: emptyMessage,
                 ),
               ]
             : approvals
@@ -167,6 +150,7 @@ class _ApprovalListCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     return Card(
       child: ListTile(
         onTap: onTap,
@@ -184,10 +168,10 @@ class _ApprovalListCard extends StatelessWidget {
                   StatusPill(
                     label: approval.status ?? '-',
                     backgroundColor: approval.status == 'pending'
-                        ? const Color(0xFFFFEDD5)
+                        ? scheme.secondaryContainer
                         : null,
                     foregroundColor: approval.status == 'pending'
-                        ? const Color(0xFF9A3412)
+                        ? scheme.onSecondaryContainer
                         : null,
                   ),
                 ],
@@ -215,15 +199,8 @@ class ApprovalDetailScreen extends ConsumerStatefulWidget {
 class _ApprovalDetailScreenState extends ConsumerState<ApprovalDetailScreen> {
   final _commentController = TextEditingController();
   final List<ClientComment> _optimisticComments = [];
-  late Future<_ApprovalDetailData> _detailFuture;
   String? _actionError;
   bool _isBusy = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _detailFuture = _loadDetail();
-  }
 
   @override
   void dispose() {
@@ -231,29 +208,20 @@ class _ApprovalDetailScreenState extends ConsumerState<ApprovalDetailScreen> {
     super.dispose();
   }
 
-  Future<_ApprovalDetailData> _loadDetail() async {
-    final repository = ref.read(approvalsRepositoryProvider);
-    final approval = await repository.fetchApproval(widget.approvalId);
-    final comments = await repository.fetchComments(widget.approvalId);
-    return _ApprovalDetailData(approval: approval, comments: comments);
-  }
-
   Future<void> _refresh() async {
-    final future = _loadDetail();
-    setState(() {
-      _detailFuture = future;
-    });
+    ref.invalidate(approvalDetailProvider(widget.approvalId));
+    final future = ref.read(approvalDetailProvider(widget.approvalId).future);
     await future.then<void>((_) {}, onError: (Object _) {});
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: FutureBuilder<_ApprovalDetailData>(
-        future: _detailFuture,
-        builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) {
-            return _refreshable(
+      body: ref
+          .watch(approvalDetailProvider(widget.approvalId))
+          .when(
+            skipLoadingOnRefresh: false,
+            loading: () => _refreshable(
               ListView(
                 physics: const AlwaysScrollableScrollPhysics(),
                 padding: const EdgeInsets.all(16),
@@ -263,142 +231,147 @@ class _ApprovalDetailScreenState extends ConsumerState<ApprovalDetailScreen> {
                   _ApprovalCardSkeleton(),
                 ],
               ),
-            );
-          }
-          if (snapshot.hasError) {
-            return _refreshable(
+            ),
+            error: (error, stackTrace) => _refreshable(
               _messageList('Approval load nahi ho saka', retry: true),
-            );
-          }
+            ),
+            data: (data) {
+              final approval = data.approval;
+              if (approval == null) {
+                return _refreshable(_messageList('Approval nahi mila'));
+              }
 
-          final data = snapshot.data;
-          final approval = data?.approval;
-          if (data == null || approval == null) {
-            return _refreshable(_messageList('Approval nahi mila'));
-          }
-
-          return _refreshable(
-            ListView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.all(16),
-              children: [
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: TextButton.icon(
-                    onPressed: () => context.pop(),
-                    icon: const Icon(Icons.arrow_back),
-                    label: const Text('Approvals'),
-                  ),
-                ),
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          approval.title ?? '-',
-                          style: Theme.of(context).textTheme.titleLarge,
-                        ),
-                        const SizedBox(height: 12),
-                        Text(approval.description ?? '-'),
-                        const SizedBox(height: 12),
-                        Row(
+              return _refreshable(
+                ListView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: const EdgeInsets.all(16),
+                  children: [
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton.icon(
+                        onPressed: () => context.pop(),
+                        icon: const Icon(Icons.arrow_back),
+                        label: const Text('Approvals'),
+                      ),
+                    ),
+                    Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Expanded(
-                              child: Text(
-                                formatAppDate(approval.createdAt),
-                                style: Theme.of(context).textTheme.bodySmall,
-                              ),
+                            Text(
+                              approval.title ?? '-',
+                              style: Theme.of(context).textTheme.titleLarge,
                             ),
-                            StatusPill(label: approval.status ?? '-'),
-                          ],
-                        ),
-                        if (approval.status == 'pending') ...[
-                          const SizedBox(height: 16),
-                          Wrap(
-                            spacing: 8,
-                            runSpacing: 8,
-                            children: [
-                              FilledButton.icon(
-                                onPressed: _isBusy
-                                    ? null
-                                    : () => _approve(approval),
-                                icon: const Icon(Icons.check),
-                                label: const Text('Approve'),
-                              ),
-                              OutlinedButton.icon(
-                                onPressed: _isBusy
-                                    ? null
-                                    : () => _requestChanges(approval),
-                                icon: const Icon(Icons.edit_outlined),
-                                label: const Text('Changes chahiye'),
+                            const SizedBox(height: 12),
+                            Text(approval.description ?? '-'),
+                            const SizedBox(height: 12),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    formatAppDate(approval.createdAt),
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .bodySmall,
+                                  ),
+                                ),
+                                StatusPill(label: approval.status ?? '-'),
+                              ],
+                            ),
+                            if (approval.status == 'pending') ...[
+                              const SizedBox(height: 16),
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 8,
+                                children: [
+                                  FilledButton.icon(
+                                    onPressed: _isBusy
+                                        ? null
+                                        : () => _approve(approval),
+                                    icon: const Icon(Icons.check),
+                                    label: const Text('Approve'),
+                                  ),
+                                  OutlinedButton.icon(
+                                    onPressed: _isBusy
+                                        ? null
+                                        : () => _requestChanges(approval),
+                                    icon: const Icon(Icons.edit_outlined),
+                                    label: const Text('Changes chahiye'),
+                                  ),
+                                ],
                               ),
                             ],
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                ),
-                if (_actionError case final error?) ...[
-                  const SizedBox(height: 8),
-                  Card(
-                    color: Theme.of(context).colorScheme.errorContainer,
-                    child: Padding(
-                      padding: const EdgeInsets.all(12),
-                      child: Text(
-                        error,
-                        style: TextStyle(
-                          color: Theme.of(context).colorScheme.onErrorContainer,
+                          ],
                         ),
                       ),
                     ),
-                  ),
-                ],
-                const SizedBox(height: 16),
-                Text('Comments', style: Theme.of(context).textTheme.titleLarge),
-                const SizedBox(height: 8),
-                if (data.comments.isEmpty && _optimisticComments.isEmpty)
-                  const Card(
-                    child: Padding(
-                      padding: EdgeInsets.all(16),
-                      child: Text('Abhi koi comment nahi'),
+                    if (_actionError case final error?) ...[
+                      const SizedBox(height: 8),
+                      Card(
+                        color: Theme.of(context).colorScheme.errorContainer,
+                        child: Padding(
+                          padding: const EdgeInsets.all(12),
+                          child: Text(
+                            error,
+                            style: TextStyle(
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .onErrorContainer,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 16),
+                    Text(
+                      'Comments',
+                      style: Theme.of(context).textTheme.titleLarge,
                     ),
-                  )
-                else
-                  ..._visibleComments(data.comments).map(
-                    (comment) => Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: _CommentCard(comment: comment),
+                    const SizedBox(height: 8),
+                    if (data.comments.isEmpty && _optimisticComments.isEmpty)
+                      const Card(
+                        child: Padding(
+                          padding: EdgeInsets.all(16),
+                          child: Text('Abhi koi comment nahi'),
+                        ),
+                      )
+                    else
+                      ..._visibleComments(data.comments).map(
+                        (comment) => Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: _CommentCard(comment: comment),
+                        ),
+                      ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: _commentController,
+                      minLines: 2,
+                      maxLines: 5,
+                      decoration: const InputDecoration(
+                        labelText: 'Naya comment',
+                        alignLabelWithHint: true,
+                      ),
                     ),
-                  ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: _commentController,
-                  minLines: 2,
-                  maxLines: 5,
-                  decoration: const InputDecoration(
-                    labelText: 'Naya comment',
-                    alignLabelWithHint: true,
-                  ),
+                    const SizedBox(height: 8),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: FilledButton.icon(
+                        onPressed: _isBusy
+                            ? null
+                            : () => _sendComment(approval),
+                        icon: const Icon(Icons.send),
+                        label: Text(
+                          _isBusy ? 'Bhej rahe hain…' : 'Comment bhejein',
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 8),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: FilledButton.icon(
-                    onPressed: _isBusy ? null : () => _sendComment(approval),
-                    icon: const Icon(Icons.send),
-                    label: Text(
-                      _isBusy ? 'Bhej rahe hain…' : 'Comment bhejein',
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          );
-        },
-      ),
+              );
+            },
+          ),
     );
   }
 
@@ -552,13 +525,6 @@ class _ApprovalDetailScreenState extends ConsumerState<ApprovalDetailScreen> {
   Widget _refreshable(Widget child) {
     return RefreshIndicator(onRefresh: _refresh, child: child);
   }
-}
-
-class _ApprovalDetailData {
-  const _ApprovalDetailData({required this.approval, required this.comments});
-
-  final ClientApproval? approval;
-  final List<ClientComment> comments;
 }
 
 class _CommentCard extends StatelessWidget {
