@@ -3,13 +3,14 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'app_shell.dart';
+import 'app_ui.dart';
 import 'approvals_screen.dart';
 import 'auth_controller.dart';
 import 'home_screen.dart';
 import 'login_screen.dart';
-
-const _navy = Color(0xFF0F1F3D);
-const _lime = Color(0xFFC6F36B);
+import 'payments_screen.dart';
+import 'service_screens.dart';
 
 final supabaseClientProvider = Provider<SupabaseClient>(
   (_) => Supabase.instance.client,
@@ -35,46 +36,65 @@ final routerProvider = Provider<GoRouter>((ref) {
     },
     routes: [
       GoRoute(path: '/login', builder: (context, state) => const LoginScreen()),
-      GoRoute(path: '/', builder: (context, state) => const HomeScreen()),
-      GoRoute(
-        path: '/approvals',
-        builder: (context, state) => const ApprovalsScreen(),
-      ),
-      GoRoute(
-        path: '/approvals/:approvalId',
-        builder: (context, state) => ApprovalDetailScreen(
-          approvalId: state.pathParameters['approvalId']!,
-        ),
+      StatefulShellRoute.indexedStack(
+        builder: (context, state, navigationShell) =>
+            AppShell(navigationShell: navigationShell),
+        branches: [
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/',
+                builder: (context, state) => const HomeScreen(),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/services',
+                builder: (context, state) => const ServicesScreen(),
+                routes: [
+                  GoRoute(
+                    path: ':serviceId',
+                    builder: (context, state) => ServiceDetailScreen(
+                      serviceId: state.pathParameters['serviceId']!,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/approvals',
+                builder: (context, state) => const ApprovalsScreen(),
+                routes: [
+                  GoRoute(
+                    path: ':approvalId',
+                    builder: (context, state) => ApprovalDetailScreen(
+                      approvalId: state.pathParameters['approvalId']!,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/payments',
+                builder: (context, state) => const PaymentsScreen(),
+              ),
+            ],
+          ),
+        ],
       ),
     ],
   );
   ref.onDispose(router.dispose);
   return router;
 });
-
-ThemeData _buildTheme(Brightness brightness) {
-  final isDark = brightness == Brightness.dark;
-  final scheme = ColorScheme.fromSeed(seedColor: _navy, brightness: brightness)
-      .copyWith(
-        primary: isDark ? _lime : _navy,
-        onPrimary: isDark ? _navy : Colors.white,
-        secondary: _lime,
-        onSecondary: _navy,
-        surface: isDark ? const Color(0xFF17243A) : Colors.white,
-      );
-
-  return ThemeData(
-    useMaterial3: true,
-    brightness: brightness,
-    colorScheme: scheme,
-    scaffoldBackgroundColor: isDark
-        ? const Color(0xFF0B1424)
-        : const Color(0xFFF4F6FA),
-    inputDecorationTheme: const InputDecorationTheme(
-      border: OutlineInputBorder(),
-    ),
-  );
-}
 
 class MyApp extends ConsumerWidget {
   const MyApp({super.key});
@@ -83,8 +103,9 @@ class MyApp extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     return MaterialApp.router(
       title: 'Karmaa Client',
-      theme: _buildTheme(Brightness.light),
-      darkTheme: _buildTheme(Brightness.dark),
+      debugShowCheckedModeBanner: false,
+      theme: buildAppTheme(Brightness.light),
+      darkTheme: buildAppTheme(Brightness.dark),
       themeMode: ThemeMode.system,
       routerConfig: ref.watch(routerProvider),
     );

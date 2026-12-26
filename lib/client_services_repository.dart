@@ -7,6 +7,22 @@ final clientServicesRepositoryProvider = Provider<ClientServicesRepository>(
   (ref) => SupabaseClientServicesRepository(ref.watch(supabaseClientProvider)),
 );
 
+final clientServicesDataProvider = FutureProvider<ClientServicesData>(
+  (ref) => ref.watch(clientServicesRepositoryProvider).fetch(),
+  retry: (retryCount, error) => null,
+);
+
+final clientServiceProvider = FutureProvider.family<ClientService?, String>((
+  ref,
+  id,
+) async {
+  final data = await ref.watch(clientServicesDataProvider.future);
+  for (final service in data.services) {
+    if (service.id == id) return service;
+  }
+  return null;
+}, retry: (retryCount, error) => null);
+
 abstract interface class ClientServicesRepository {
   Future<ClientServicesData> fetch();
 }

@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'app_ui.dart';
 import 'approvals_repository.dart';
 
 class ApprovalsScreen extends ConsumerStatefulWidget {
@@ -25,6 +26,7 @@ class _ApprovalsScreenState extends ConsumerState<ApprovalsScreen> {
     setState(() {
       _approvalsFuture = future;
     });
+    ref.invalidate(pendingApprovalCountProvider);
     await future.then<void>((_) {}, onError: (Object _) {});
   }
 
@@ -32,83 +34,84 @@ class _ApprovalsScreenState extends ConsumerState<ApprovalsScreen> {
   Widget build(BuildContext context) {
     return DefaultTabController(
       length: 2,
-      child: Scaffold(
-        appBar: AppBar(
-          title: const Text('Approvals'),
-          bottom: const TabBar(
+      child: Column(
+        children: [
+          const TabBar(
             tabs: [
               Tab(text: 'Pending'),
               Tab(text: 'History'),
             ],
           ),
-        ),
-        body: FutureBuilder<List<ClientApproval>>(
-          future: _approvalsFuture,
-          builder: (context, snapshot) {
-            if (snapshot.connectionState == ConnectionState.waiting) {
-              return _refreshable(
-                ListView(
-                  physics: const AlwaysScrollableScrollPhysics(),
-                  padding: const EdgeInsets.all(16),
-                  children: const [
-                    _ApprovalCardSkeleton(),
-                    SizedBox(height: 12),
-                    _ApprovalCardSkeleton(),
-                    SizedBox(height: 12),
-                    _ApprovalCardSkeleton(),
-                  ],
-                ),
-              );
-            }
+          Expanded(
+            child: FutureBuilder<List<ClientApproval>>(
+              future: _approvalsFuture,
+              builder: (context, snapshot) {
+                if (snapshot.connectionState == ConnectionState.waiting) {
+                  return _refreshable(
+                    ListView(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      padding: const EdgeInsets.all(16),
+                      children: const [
+                        _ApprovalCardSkeleton(),
+                        SizedBox(height: 12),
+                        _ApprovalCardSkeleton(),
+                        SizedBox(height: 12),
+                        _ApprovalCardSkeleton(),
+                      ],
+                    ),
+                  );
+                }
 
-            if (snapshot.hasError) {
-              return _refreshable(
-                ListView(
-                  physics: const AlwaysScrollableScrollPhysics(),
-                  padding: const EdgeInsets.all(24),
+                if (snapshot.hasError) {
+                  return _refreshable(
+                    ListView(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      padding: const EdgeInsets.all(24),
+                      children: [
+                        const SizedBox(height: 96),
+                        const Text(
+                          'Approvals load nahi ho sakin',
+                          textAlign: TextAlign.center,
+                        ),
+                        const SizedBox(height: 12),
+                        Center(
+                          child: FilledButton.icon(
+                            onPressed: _refresh,
+                            icon: const Icon(Icons.refresh),
+                            label: const Text('Retry'),
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                }
+
+                final approvals = snapshot.data ?? const <ClientApproval>[];
+                final pending = approvals
+                    .where((approval) => approval.status == 'pending')
+                    .toList(growable: false);
+                final history = approvals
+                    .where((approval) => approval.status != 'pending')
+                    .toList(growable: false);
+
+                return TabBarView(
                   children: [
-                    const SizedBox(height: 96),
-                    const Text(
-                      'Approvals load nahi ho sakin',
-                      textAlign: TextAlign.center,
+                    _approvalList(
+                      context,
+                      pending,
+                      emptyMessage: 'Abhi koi pending approval nahi',
                     ),
-                    const SizedBox(height: 12),
-                    Center(
-                      child: FilledButton.icon(
-                        onPressed: _refresh,
-                        icon: const Icon(Icons.refresh),
-                        label: const Text('Retry'),
-                      ),
+                    _approvalList(
+                      context,
+                      history,
+                      emptyMessage: 'Abhi approval history nahi',
                     ),
                   ],
-                ),
-              );
-            }
-
-            final approvals = snapshot.data ?? const <ClientApproval>[];
-            final pending = approvals
-                .where((approval) => approval.status == 'pending')
-                .toList(growable: false);
-            final history = approvals
-                .where((approval) => approval.status != 'pending')
-                .toList(growable: false);
-
-            return TabBarView(
-              children: [
-                _approvalList(
-                  context,
-                  pending,
-                  emptyMessage: 'Abhi koi pending approval nahi',
-                ),
-                _approvalList(
-                  context,
-                  history,
-                  emptyMessage: 'Abhi approval history nahi',
-                ),
-              ],
-            );
-          },
-        ),
+                );
+              },
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -177,8 +180,16 @@ class _ApprovalListCard extends StatelessWidget {
               const SizedBox(height: 8),
               Row(
                 children: [
-                  Expanded(child: Text(formatApprovalDate(approval.createdAt))),
-                  Text(approval.status ?? '-'),
+                  Expanded(child: Text(formatAppDate(approval.createdAt))),
+                  StatusPill(
+                    label: approval.status ?? '-',
+                    backgroundColor: approval.status == 'pending'
+                        ? const Color(0xFFFFEDD5)
+                        : null,
+                    foregroundColor: approval.status == 'pending'
+                        ? const Color(0xFF9A3412)
+                        : null,
+                  ),
                 ],
               ),
             ],
@@ -203,6 +214,7 @@ class ApprovalDetailScreen extends ConsumerStatefulWidget {
 
 class _ApprovalDetailScreenState extends ConsumerState<ApprovalDetailScreen> {
   final _commentController = TextEditingController();
+  final List<ClientComment> _optimisticComments = [];
   late Future<_ApprovalDetailData> _detailFuture;
   String? _actionError;
   bool _isBusy = false;
@@ -237,7 +249,6 @@ class _ApprovalDetailScreenState extends ConsumerState<ApprovalDetailScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Approval detail')),
       body: FutureBuilder<_ApprovalDetailData>(
         future: _detailFuture,
         builder: (context, snapshot) {
@@ -271,6 +282,14 @@ class _ApprovalDetailScreenState extends ConsumerState<ApprovalDetailScreen> {
               physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.all(16),
               children: [
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    onPressed: () => context.pop(),
+                    icon: const Icon(Icons.arrow_back),
+                    label: const Text('Approvals'),
+                  ),
+                ),
                 Card(
                   child: Padding(
                     padding: const EdgeInsets.all(16),
@@ -284,13 +303,16 @@ class _ApprovalDetailScreenState extends ConsumerState<ApprovalDetailScreen> {
                         const SizedBox(height: 12),
                         Text(approval.description ?? '-'),
                         const SizedBox(height: 12),
-                        _DetailRow(
-                          label: 'Date',
-                          value: formatApprovalDate(approval.createdAt),
-                        ),
-                        _DetailRow(
-                          label: 'Status',
-                          value: approval.status ?? '-',
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                formatAppDate(approval.createdAt),
+                                style: Theme.of(context).textTheme.bodySmall,
+                              ),
+                            ),
+                            StatusPill(label: approval.status ?? '-'),
+                          ],
                         ),
                         if (approval.status == 'pending') ...[
                           const SizedBox(height: 16),
@@ -337,7 +359,7 @@ class _ApprovalDetailScreenState extends ConsumerState<ApprovalDetailScreen> {
                 const SizedBox(height: 16),
                 Text('Comments', style: Theme.of(context).textTheme.titleLarge),
                 const SizedBox(height: 8),
-                if (data.comments.isEmpty)
+                if (data.comments.isEmpty && _optimisticComments.isEmpty)
                   const Card(
                     child: Padding(
                       padding: EdgeInsets.all(16),
@@ -345,7 +367,7 @@ class _ApprovalDetailScreenState extends ConsumerState<ApprovalDetailScreen> {
                     ),
                   )
                 else
-                  ...data.comments.map(
+                  ..._visibleComments(data.comments).map(
                     (comment) => Padding(
                       padding: const EdgeInsets.only(bottom: 8),
                       child: _CommentCard(comment: comment),
@@ -438,7 +460,10 @@ class _ApprovalDetailScreenState extends ConsumerState<ApprovalDetailScreen> {
       await ref
           .read(approvalsRepositoryProvider)
           .decideApproval(approvalId: id, decision: decision, comment: comment);
-      if (mounted) context.pop(true);
+      if (mounted) {
+        ref.invalidate(pendingApprovalCountProvider);
+        context.pop(true);
+      }
     } catch (_) {
       if (mounted) {
         setState(() {
@@ -459,7 +484,21 @@ class _ApprovalDetailScreenState extends ConsumerState<ApprovalDetailScreen> {
     setState(() {
       _isBusy = true;
       _actionError = null;
+      _optimisticComments.add(
+        ClientComment(
+          id: null,
+          businessId: approval.businessId,
+          serviceId: approval.serviceId,
+          taskId: approval.taskId,
+          approvalId: approval.id,
+          authorType: 'client',
+          authorId: null,
+          body: body,
+          createdAt: DateTime.now(),
+        ),
+      );
     });
+    final optimistic = _optimisticComments.last;
     try {
       await ref
           .read(approvalsRepositoryProvider)
@@ -469,12 +508,24 @@ class _ApprovalDetailScreenState extends ConsumerState<ApprovalDetailScreen> {
     } catch (_) {
       if (mounted) {
         setState(() {
+          _optimisticComments.remove(optimistic);
           _actionError = 'Comment bheja nahi ja saka. Dobara koshish karein.';
         });
       }
     } finally {
       if (mounted) setState(() => _isBusy = false);
     }
+  }
+
+  List<ClientComment> _visibleComments(List<ClientComment> comments) {
+    final confirmed = comments.where(
+      (comment) => !_optimisticComments.any(
+        (optimistic) =>
+            optimistic.body == comment.body &&
+            optimistic.authorType == comment.authorType,
+      ),
+    );
+    return [...confirmed, ..._optimisticComments];
   }
 
   Widget _messageList(String message, {bool retry = false}) {
@@ -510,28 +561,6 @@ class _ApprovalDetailData {
   final List<ClientComment> comments;
 }
 
-class _DetailRow extends StatelessWidget {
-  const _DetailRow({required this.label, required this.value});
-
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Text(label),
-          const SizedBox(width: 12),
-          Flexible(child: Text(value, textAlign: TextAlign.end)),
-        ],
-      ),
-    );
-  }
-}
-
 class _CommentCard extends StatelessWidget {
   const _CommentCard({required this.comment});
 
@@ -545,25 +574,35 @@ class _CommentCard extends StatelessWidget {
       _ => '-',
     };
 
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+    final isClient = comment.authorType == 'client';
+    final scheme = Theme.of(context).colorScheme;
+    return Align(
+      alignment: isClient ? Alignment.centerRight : Alignment.centerLeft,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 320),
+        child: Card(
+          color: isClient ? scheme.primaryContainer : scheme.surface,
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  author,
-                  style: const TextStyle(fontWeight: FontWeight.w600),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      author,
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                    const SizedBox(width: 8),
+                    Flexible(child: Text(formatAppDateTime(comment.createdAt))),
+                  ],
                 ),
-                Text(formatApprovalDate(comment.createdAt)),
+                const SizedBox(height: 8),
+                Text(comment.body ?? '-'),
               ],
             ),
-            const SizedBox(height: 8),
-            Text(comment.body ?? '-'),
-          ],
+          ),
         ),
       ),
     );
@@ -578,53 +617,17 @@ class _ApprovalCardSkeleton extends StatelessWidget {
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
-        child: Column(
+        child: const Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _SkeletonLine(
-              width: 180,
-              color: Theme.of(context).colorScheme.surfaceContainerHighest,
-            ),
-            const SizedBox(height: 12),
-            _SkeletonLine(
-              width: double.infinity,
-              color: Theme.of(context).colorScheme.surfaceContainerHighest,
-            ),
-            const SizedBox(height: 8),
-            _SkeletonLine(
-              width: 120,
-              color: Theme.of(context).colorScheme.surfaceContainerHighest,
-            ),
+            AppSkeleton(width: 180, height: 20),
+            SizedBox(height: 12),
+            AppSkeleton(width: double.infinity),
+            SizedBox(height: 8),
+            AppSkeleton(width: 120),
           ],
         ),
       ),
     );
   }
-}
-
-class _SkeletonLine extends StatelessWidget {
-  const _SkeletonLine({required this.width, required this.color});
-
-  final double width;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: width,
-      height: 16,
-      decoration: BoxDecoration(
-        color: color,
-        borderRadius: BorderRadius.circular(8),
-      ),
-    );
-  }
-}
-
-String formatApprovalDate(DateTime? date) {
-  if (date == null) return '-';
-  final day = date.day.toString().padLeft(2, '0');
-  final month = date.month.toString().padLeft(2, '0');
-  final year = date.year.toString().padLeft(4, '0');
-  return '$day/$month/$year';
 }

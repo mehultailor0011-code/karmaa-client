@@ -7,6 +7,13 @@ final approvalsRepositoryProvider = Provider<ApprovalsRepository>(
   (ref) => SupabaseApprovalsRepository(ref.watch(supabaseClientProvider)),
 );
 
+final pendingApprovalCountProvider = FutureProvider<int>((ref) async {
+  final approvals = await ref
+      .watch(approvalsRepositoryProvider)
+      .fetchApprovals();
+  return approvals.where((approval) => approval.status == 'pending').length;
+}, retry: (retryCount, error) => null);
+
 abstract interface class ApprovalsRepository {
   Future<List<ClientApproval>> fetchApprovals();
 

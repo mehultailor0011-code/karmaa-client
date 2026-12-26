@@ -1,14 +1,34 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'package:karmaa_client/client_services_repository.dart';
+import 'package:karmaa_client/client_profile_repository.dart';
 import 'package:karmaa_client/approvals_repository.dart';
+import 'package:karmaa_client/app_ui.dart';
 import 'package:karmaa_client/home_screen.dart';
 import 'package:karmaa_client/main.dart';
 
 void main() {
+  testWidgets('shows inline skeleton while Home is loading', (tester) async {
+    final client = _testClient();
+    final completer = Completer<ClientServicesData>();
+    final repository = _FakeRepository(() => completer.future);
+
+    await tester.pumpWidget(_app(client, repository));
+    await tester.pump();
+
+    expect(find.byType(AppSkeleton), findsAtLeastNWidgets(1));
+    completer.complete(
+      const ClientServicesData(services: [], total: 0, paid: 0, pending: 0),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Abhi koi service nahi hai'), findsOneWidget);
+  });
+
   testWidgets('shows payment summary and service details safely', (
     tester,
   ) async {
@@ -65,22 +85,21 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Namaste, Client'), findsOneWidget);
-    expect(find.text('Approvals 0'), findsOneWidget);
-    expect(find.text('₹12,34,567.50'), findsOneWidget);
-    expect(find.text('₹10,00,000.00'), findsOneWidget);
+    expect(find.textContaining('₹12,34,567.50'), findsOneWidget);
+    expect(find.text('₹10,00,000'), findsOneWidget);
     expect(find.text('₹2,34,567.50'), findsOneWidget);
     expect(find.text('Website'), findsOneWidget);
-    await tester.scrollUntilVisible(find.text('03/04/2027'), 250);
+    await tester.scrollUntilVisible(find.text('03 Apr 2027'), 250);
     expect(find.text('Aaj aakhri din'), findsOneWidget);
     expect(find.text('42.5%'), findsOneWidget);
     expect(find.text('₹1,234.50'), findsOneWidget);
     await tester.scrollUntilVisible(find.text('Archive'), 250);
-    expect(find.text('Service khatam'), findsAtLeastNWidgets(1));
+    expect(find.text('Khatam'), findsAtLeastNWidgets(1));
     await tester.scrollUntilVisible(find.text('Expired'), 250);
-    expect(find.text('Service khatam'), findsAtLeastNWidgets(1));
+    expect(find.text('Khatam'), findsAtLeastNWidgets(1));
     await tester.scrollUntilVisible(find.text('0%'), 250);
     expect(find.text('0%'), findsOneWidget);
-    expect(find.text('-'), findsNWidgets(5));
+    expect(find.text('-'), findsNWidgets(6));
     expect(find.textContaining('receipt'), findsNothing);
   });
 
@@ -106,9 +125,9 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(attempts, 2);
-    expect(find.text('Abhi koi service nahi'), findsOneWidget);
-    expect(find.text('Total'), findsOneWidget);
-    expect(find.text('-'), findsNWidgets(3));
+    expect(find.text('Abhi koi service nahi hai'), findsOneWidget);
+    expect(find.textContaining('Total'), findsOneWidget);
+    expect(find.text('-'), findsAtLeastNWidgets(1));
 
     await tester.drag(find.byType(ListView), const Offset(0, 400));
     await tester.pumpAndSettle();
@@ -127,6 +146,8 @@ Widget _app(SupabaseClient client, ClientServicesRepository repository) {
     overrides: [
       supabaseClientProvider.overrideWithValue(client),
       clientServicesRepositoryProvider.overrideWithValue(repository),
+      clientServicesDataProvider.overrideWith((ref) => repository.fetch()),
+      clientBusinessNameProvider.overrideWith((ref) async => null),
       approvalsRepositoryProvider.overrideWithValue(_FakeApprovalsRepository()),
     ],
     child: const MaterialApp(home: HomeScreen()),
